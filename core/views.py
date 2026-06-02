@@ -122,6 +122,8 @@ def dashboard(request):
     return render(request, "dashboard.html", context)
 
 
+# ======================== PURCHASE ========================
+
 @login_required
 def purchase_list(request):
     if request.method == "POST":
@@ -152,15 +154,22 @@ def purchase_list(request):
                 money(item.total_out),
             ],
             "delete_url": reverse("purchase_delete", args=[item.id]),
+            "edit_url": reverse("purchase_edit", args=[item.id]),
+            "edit_fields": [
+                {"name": "vendor_name", "label": "Vendor", "type": "text", "value": item.vendor_name},
+                {"name": "seed_name", "label": "Benih", "type": "text", "value": item.seed.name},
+                {"name": "qty", "label": "Qty", "type": "number", "value": item.qty},
+                {"name": "unit_price", "label": "Harga per Item", "type": "number", "value": item.unit_price},
+            ],
         }
         for item in items
     ]
 
     context = {
         "page_title": "Pembelian",
-        "page_subtitle": "Input pembelian barang dan lihat total keluar otomatis.",
+        "page_subtitle": "Input pembelian benih dan lihat total keluar otomatis.",
         "add_title": "Tambah Pembelian",
-        "columns": ["Tanggal", "Vendor", "Barang", "Qty", "Harga per Item", "Total"],
+        "columns": ["Tanggal", "Vendor", "Benih", "Qty", "Harga per Item", "Total"],
         "form": form,
         "rows": rows,
     }
@@ -177,23 +186,33 @@ def purchase_delete(request, pk):
 
 
 @login_required
+def purchase_edit(request, pk):
+    obj = get_object_or_404(Purchase, pk=pk)
+    if request.method == "POST":
+        form = PurchaseForm(request.POST)
+        if form.is_valid():
+            data = form.cleaned_data
+            seed, _ = Seed.objects.get_or_create(name=data["seed_name"].strip())
+            obj.vendor_name = data["vendor_name"]
+            obj.seed = seed
+            obj.qty = data["qty"]
+            obj.unit_price = data["unit_price"]
+            obj.save()
+            messages.success(request, "Data pembelian berhasil diperbarui.")
+    return redirect("purchases")
+
+
+# ======================== SALE ========================
+
+@login_required
 def sale_list(request):
-    def get_stock(seed):
-        purchased = (
-            Purchase.objects.filter(seed=seed)
-            .aggregate(total=Sum("qty"))["total"]
-            or 0
-        )
-        sold = (
-            Sale.objects.filter(seed=seed)
-            .aggregate(total=Sum("qty"))["total"]
-            or 0
-        )
-        returned = (
-            ReturnTransaction.objects.filter(seed=seed)
-            .aggregate(total=Sum("qty"))["total"]
-            or 0
-        )
+    def get_stock(seed, exclude_sale_id=None):
+        purchased = Purchase.objects.filter(seed=seed).aggregate(total=Sum("qty"))["total"] or 0
+        sale_qs = Sale.objects.filter(seed=seed)
+        if exclude_sale_id:
+            sale_qs = sale_qs.exclude(id=exclude_sale_id)
+        sold = sale_qs.aggregate(total=Sum("qty"))["total"] or 0
+        returned = ReturnTransaction.objects.filter(seed=seed).aggregate(total=Sum("qty"))["total"] or 0
         return purchased - sold + returned
 
     if request.method == "POST":
@@ -219,7 +238,7 @@ def sale_list(request):
             )
 
             if not latest_purchase:
-                messages.error(request, "Barang belum pernah dibeli.")
+                messages.error(request, "Benih belum pernah dibeli.")
                 return redirect("sales")
 
             Sale.objects.create(
@@ -246,13 +265,18 @@ def sale_list(request):
                 money(item.total_in),
             ],
             "delete_url": reverse("sale_delete", args=[item.id]),
+            "edit_url": reverse("sale_edit", args=[item.id]),
+            "edit_fields": [
+                {"name": "buyer_name", "label": "Pembeli", "type": "text", "value": item.buyer_name},
+                {"name": "qty", "label": "Qty", "type": "number", "value": item.qty},
+            ],
         })
 
     context = {
         "page_title": "Penjualan",
         "page_subtitle": "Harga otomatis mengikuti pembelian terakhir.",
         "add_title": "Tambah Penjualan",
-        "columns": ["Tanggal", "Pembeli", "Barang", "Qty", "Harga per Item", "Total"],
+        "columns": ["Tanggal", "Pembeli", "Benih", "Qty", "Harga per Item", "Total"],
         "form": form,
         "rows": rows,
     }
@@ -267,6 +291,32 @@ def sale_delete(request, pk):
         messages.success(request, "Data penjualan dihapus.")
     return redirect("sales")
 
+
+@login_required
+def sale_edit(request, pk):
+    obj = get_object_or_404(Sale, pk=pk)
+    if request.method == "POST":
+        buyer_name = request.POST.get("buyer_name", "").strip()
+        qty = int(request.POST.get("qty", 0))
+
+        # Hitung stok tersedia (exclude sale ini sendiri)
+        purchased = Purchase.objects.filter(seed=obj.seed).aggregate(total=Sum("qty"))["total"] or 0
+        sold = Sale.objects.filter(seed=obj.seed).exclude(id=pk).aggregate(total=Sum("qty"))["total"] or 0
+        returned = ReturnTransaction.objects.filter(seed=obj.seed).aggregate(total=Sum("qty"))["total"] or 0
+        stock = purchased - sold + returned
+
+        if qty > stock:
+            messages.error(request, f"Stok {obj.seed.name} tidak mencukupi. Stok tersedia: {stock}")
+            return redirect("sales")
+
+        obj.buyer_name = buyer_name
+        obj.qty = qty
+        obj.save()
+        messages.success(request, "Data penjualan berhasil diperbarui.")
+    return redirect("sales")
+
+
+# ======================== RETURN ========================
 
 @login_required
 def return_list(request):
@@ -317,13 +367,17 @@ def return_list(request):
                 money(item.total_out),
             ],
             "delete_url": reverse("return_delete", args=[item.id]),
+            "edit_url": reverse("return_edit", args=[item.id]),
+            "edit_fields": [
+                {"name": "qty", "label": "Qty Retur", "type": "number", "value": item.qty},
+            ],
         })
 
     context = {
         "page_title": "Retur",
         "page_subtitle": "Retur mengikuti transaksi penjualan.",
         "add_title": "Tambah Retur",
-        "columns": ["Tanggal", "Pembeli", "Barang", "Qty", "Harga per Item", "Total"],
+        "columns": ["Tanggal", "Pembeli", "Benih", "Qty", "Harga per Item", "Total"],
         "form": form,
         "rows": rows,
     }
@@ -338,6 +392,33 @@ def return_delete(request, pk):
         messages.success(request, "Data retur dihapus.")
     return redirect("returns")
 
+
+@login_required
+def return_edit(request, pk):
+    obj = get_object_or_404(ReturnTransaction, pk=pk)
+    if request.method == "POST":
+        qty = int(request.POST.get("qty", 0))
+
+        already_returned = (
+            ReturnTransaction.objects
+            .filter(source_sale=obj.source_sale)
+            .exclude(id=pk)
+            .aggregate(total=Sum("qty"))["total"]
+            or 0
+        )
+        remaining_qty = obj.source_sale.qty - already_returned
+
+        if qty > remaining_qty:
+            messages.error(request, f"Qty retur melebihi sisa transaksi. Maksimal {remaining_qty}")
+            return redirect("returns")
+
+        obj.qty = qty
+        obj.save()
+        messages.success(request, "Data retur berhasil diperbarui.")
+    return redirect("returns")
+
+
+# ======================== JOURNAL ========================
 
 @login_required
 def journal_list(request):
@@ -364,6 +445,9 @@ def journal_list(request):
             "note": f"{item.buyer_name} - {item.seed.name}",
             "income": item.total_in,
             "expense": 0,
+            "delete_url": None,
+            "edit_url": None,
+            "edit_fields": [],
         })
 
     for item in Purchase.objects.select_related("seed").all():
@@ -373,6 +457,9 @@ def journal_list(request):
             "note": f"{item.vendor_name} - {item.seed.name}",
             "income": 0,
             "expense": item.total_out,
+            "delete_url": None,
+            "edit_url": None,
+            "edit_fields": [],
         })
 
     for item in ReturnTransaction.objects.select_related("seed").all():
@@ -382,6 +469,9 @@ def journal_list(request):
             "note": f"{item.buyer_name} - {item.seed.name}",
             "income": 0,
             "expense": item.total_out,
+            "delete_url": None,
+            "edit_url": None,
+            "edit_fields": [],
         })
 
     for item in JournalEntry.objects.all():
@@ -391,7 +481,22 @@ def journal_list(request):
             "note": item.note or "-",
             "income": item.amount if item.direction == JournalEntry.INCOME else 0,
             "expense": item.amount if item.direction == JournalEntry.EXPENSE else 0,
-            "delete_url": reverse("journal_delete", args=[item.id]),  # ← tambahkan ini
+            "delete_url": reverse("journal_delete", args=[item.id]),
+            "edit_url": reverse("journal_edit", args=[item.id]),
+            "edit_fields": [
+                {
+                    "name": "direction",
+                    "label": "Arah",
+                    "type": "select",
+                    "value": item.direction,
+                    "options": [
+                        {"value": JournalEntry.INCOME, "label": "Masuk"},
+                        {"value": JournalEntry.EXPENSE, "label": "Keluar"},
+                    ],
+                },
+                {"name": "amount", "label": "Nominal", "type": "number", "value": item.amount},
+                {"name": "note", "label": "Keterangan", "type": "text", "value": item.note or ""},
+            ],
         })
 
     transactions.sort(key=lambda x: x["date"], reverse=True)
@@ -406,7 +511,9 @@ def journal_list(request):
                 money(trx["income"]) if trx["income"] else "-",
                 money(trx["expense"]) if trx["expense"] else "-",
             ],
-            "delete_url": trx.get("delete_url", "#")
+            "delete_url": trx.get("delete_url") or "#",
+            "edit_url": trx.get("edit_url"),
+            "edit_fields": trx.get("edit_fields", []),
         })
 
     total_sales = sum_amount(Sale.objects.all(), "total_in")
@@ -453,6 +560,25 @@ def journal_delete(request, pk):
 
 
 @login_required
+def journal_edit(request, pk):
+    obj = get_object_or_404(JournalEntry, pk=pk)
+    if request.method == "POST":
+        direction = request.POST.get("direction")
+        amount = request.POST.get("amount")
+        note = request.POST.get("note", "").strip()
+
+        if direction in [JournalEntry.INCOME, JournalEntry.EXPENSE] and amount:
+            obj.direction = direction
+            obj.amount = int(amount)
+            obj.note = note
+            obj.save()
+            messages.success(request, "Data jurnal berhasil diperbarui.")
+    return redirect("journals")
+
+
+# ======================== REPORT ========================
+
+@login_required
 def report_view(request):
     today = timezone.localdate()
     initial = {"start_date": today.replace(day=1), "end_date": today}
@@ -460,7 +586,6 @@ def report_view(request):
     mode = request.GET.get("mode", "buku_besar")
     form = ReportFilterForm(request.GET or None, initial=initial)
 
-    # Base context
     context = {
         "form": form,
         "mode": mode,
@@ -487,9 +612,7 @@ def report_view(request):
     )
     net = gross_in - gross_out
 
-    # ======================== BUKU BESAR ========================
     if mode == "buku_besar":
-        # Kumpulkan semua transaksi per akun
         buku_besar = {}
 
         def add_entry(akun, date, detail, debit=0, kredit=0):
@@ -506,13 +629,10 @@ def report_view(request):
 
         for item in purchases:
             add_entry("Pembelian", item.created_at, f"{item.vendor_name} - {item.seed.name}", kredit=item.total_out)
-
         for item in sales:
             add_entry("Penjualan", item.created_at, f"{item.buyer_name} - {item.seed.name}", debit=item.total_in)
-
         for item in returns:
             add_entry("Retur", item.created_at, f"{item.buyer_name} - {item.seed.name}", kredit=item.total_out)
-
         for item in journals:
             akun = f"Jurnal {item.get_direction_display()}"
             if item.direction == JournalEntry.INCOME:
@@ -520,15 +640,8 @@ def report_view(request):
             else:
                 add_entry(akun, item.created_at, item.note or "-", kredit=item.amount)
 
-        # Flatten untuk template
-        buku_besar_flat = {
-            akun: data["rows"]
-            for akun, data in buku_besar.items()
-        }
+        context["buku_besar"] = {akun: data["rows"] for akun, data in buku_besar.items()}
 
-        context["buku_besar"] = buku_besar_flat
-
-    # ======================== NERACA SALDO ========================
     elif mode == "neraca_saldo":
         total_penjualan = sum_amount(sales, "total_in")
         total_pembelian = sum_amount(purchases, "total_out")
@@ -541,7 +654,6 @@ def report_view(request):
             {"akun": "Pembelian", "debit": None, "kredit": money(total_pembelian) if total_pembelian else None},
             {"akun": "Retur", "debit": None, "kredit": money(total_retur) if total_retur else None},
         ]
-
         if manual_in:
             neraca_rows.append({"akun": "Jurnal Masuk (Manual)", "debit": money(manual_in), "kredit": None})
         if manual_out:
@@ -549,7 +661,6 @@ def report_view(request):
 
         total_debit_val = total_penjualan + manual_in
         total_kredit_val = total_pembelian + total_retur + manual_out
-
         neraca_status = "Seimbang" if total_debit_val == total_kredit_val else "Tidak Seimbang"
         neraca_color = "success" if total_debit_val == total_kredit_val else "danger"
 
@@ -561,9 +672,7 @@ def report_view(request):
             "neraca_color": neraca_color,
         })
 
-    # ======================== JURNAL PENYESUAIAN ========================
     elif mode == "jurnal_penyesuaian":
-        # Diambil dari JournalEntry manual saja (jurnal penyesuaian = entri manual)
         penyesuaian_rows = []
         for item in journals:
             penyesuaian_rows.append({
@@ -572,12 +681,9 @@ def report_view(request):
                 "nominal": money(item.amount),
                 "keterangan": item.note or "-",
             })
-
         context["penyesuaian_rows"] = penyesuaian_rows
 
-    # ======================== JURNAL PENUTUP ========================
     elif mode == "jurnal_penutup":
-        # Tutup akun pendapatan dan beban ke ikhtisar laba rugi
         total_pendapatan = gross_in
         total_beban = gross_out
         laba_rugi = net
@@ -602,13 +708,10 @@ def report_view(request):
                 "kredit": money(laba_rugi) if laba_rugi >= 0 else None,
             },
         ]
-
         context["penutup_rows"] = penutup_rows
 
-    # ======================== LABA RUGI ========================
     elif mode == "laba_rugi":
         records = []
-
         for item in purchases:
             records.append({
                 "date": item.created_at,

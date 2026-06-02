@@ -84,7 +84,7 @@
             <th>{{ col }}</th>
             {% endfor %}
 
-            <th width="120">Aksi</th>
+            <th width="160">Aksi</th>
 
           </tr>
         </thead>
@@ -99,25 +99,34 @@
             {% endfor %}
 
             <td>
+              <div class="d-flex gap-1">
 
-              {% if row.delete_url and row.delete_url != "#" %}
-
-              <form method="post" action="{{ row.delete_url }}">
-                {% csrf_token %}
+                {# Tombol Edit — hanya muncul jika ada edit_url dan edit_fields #}
+                {% if row.edit_url and row.edit_fields %}
                 <button
-                  class="btn btn-sm btn-danger"
-                  onclick="return confirm('Yakin hapus data ini?')"
+                  class="btn btn-sm btn-warning"
+                  onclick="openEditModal('{{ row.edit_url }}', {{ row.edit_fields|safe }})"
                 >
-                  Hapus
+                  Edit
                 </button>
-              </form>
+                {% endif %}
 
-              {% else %}
+                {# Tombol Hapus #}
+                {% if row.delete_url and row.delete_url != "#" %}
+                <form method="post" action="{{ row.delete_url }}">
+                  {% csrf_token %}
+                  <button
+                    class="btn btn-sm btn-danger"
+                    onclick="return confirm('Yakin hapus data ini?')"
+                  >
+                    Hapus
+                  </button>
+                </form>
+                {% else %}
+                <span class="text-muted">-</span>
+                {% endif %}
 
-              <span class="text-muted">-</span>
-
-              {% endif %}
-
+              </div>
             </td>
 
           </tr>
@@ -137,5 +146,79 @@
 
   </div>
 </div>
+
+{# ======================== EDIT MODAL ======================== #}
+<div class="modal fade" id="editModal" tabindex="-1" aria-labelledby="editModalLabel" aria-hidden="true">
+  <div class="modal-dialog">
+    <div class="modal-content">
+      <form method="post" id="editForm">
+        {% csrf_token %}
+        <div class="modal-header">
+          <h5 class="modal-title" id="editModalLabel">Edit Data</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        </div>
+        <div class="modal-body" id="editModalBody">
+          {# Field-field diisi dinamis oleh JS #}
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Batal</button>
+          <button type="submit" class="btn btn-primary">Simpan Perubahan</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+
+<script>
+function openEditModal(editUrl, fields) {
+  const form = document.getElementById('editForm');
+  const body = document.getElementById('editModalBody');
+
+  // Set action URL form
+  form.action = editUrl;
+
+  // Render field-field secara dinamis
+  body.innerHTML = '';
+  fields.forEach(function(field) {
+    const wrapper = document.createElement('div');
+    wrapper.className = 'mb-3';
+
+    const label = document.createElement('label');
+    label.className = 'form-label';
+    label.textContent = field.label;
+    wrapper.appendChild(label);
+
+    let input;
+
+    if (field.type === 'select') {
+      input = document.createElement('select');
+      input.className = 'form-select';
+      input.name = field.name;
+      field.options.forEach(function(opt) {
+        const option = document.createElement('option');
+        option.value = opt.value;
+        option.textContent = opt.label;
+        if (opt.value === field.value) {
+          option.selected = true;
+        }
+        input.appendChild(option);
+      });
+    } else {
+      input = document.createElement('input');
+      input.type = field.type;
+      input.className = 'form-control';
+      input.name = field.name;
+      input.value = field.value;
+    }
+
+    wrapper.appendChild(input);
+    body.appendChild(wrapper);
+  });
+
+  // Buka modal
+  const modal = new bootstrap.Modal(document.getElementById('editModal'));
+  modal.show();
+}
+</script>
 
 {% endblock %}
