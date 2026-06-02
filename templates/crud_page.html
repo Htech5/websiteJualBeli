@@ -101,11 +101,12 @@
             <td>
               <div class="d-flex gap-1">
 
-                {# Tombol Edit — hanya muncul jika ada edit_url dan edit_fields #}
+                {# Tombol Edit — pakai data attribute agar tidak bentrok dengan tanda kutip JSON #}
                 {% if row.edit_url and row.edit_fields %}
                 <button
-                  class="btn btn-sm btn-warning"
-                  onclick="openEditModal('{{ row.edit_url }}', {{ row.edit_fields|safe }})"
+                  class="btn btn-sm btn-warning btn-edit"
+                  data-edit-url="{{ row.edit_url }}"
+                  data-edit-fields="{{ row.edit_fields }}"
                 >
                   Edit
                 </button>
@@ -170,15 +171,20 @@
 </div>
 
 <script>
-function openEditModal(editUrl, fields) {
+// Pakai event delegation — satu listener untuk semua tombol Edit
+document.addEventListener('click', function(e) {
+  const btn = e.target.closest('.btn-edit');
+  if (!btn) return;
+
+  const editUrl = btn.getAttribute('data-edit-url');
+  const fields  = JSON.parse(btn.getAttribute('data-edit-fields'));
+
   const form = document.getElementById('editForm');
   const body = document.getElementById('editModalBody');
 
-  // Set action URL form
   form.action = editUrl;
-
-  // Render field-field secara dinamis
   body.innerHTML = '';
+
   fields.forEach(function(field) {
     const wrapper = document.createElement('div');
     wrapper.className = 'mb-3';
@@ -198,7 +204,7 @@ function openEditModal(editUrl, fields) {
         const option = document.createElement('option');
         option.value = opt.value;
         option.textContent = opt.label;
-        if (opt.value === field.value) {
+        if (String(opt.value) === String(field.value)) {
           option.selected = true;
         }
         input.appendChild(option);
@@ -215,10 +221,8 @@ function openEditModal(editUrl, fields) {
     body.appendChild(wrapper);
   });
 
-  // Buka modal
-  const modal = new bootstrap.Modal(document.getElementById('editModal'));
-  modal.show();
-}
+  new bootstrap.Modal(document.getElementById('editModal')).show();
+});
 </script>
 
 {% endblock %}

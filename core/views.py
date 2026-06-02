@@ -155,12 +155,12 @@ def purchase_list(request):
             ],
             "delete_url": reverse("purchase_delete", args=[item.id]),
             "edit_url": reverse("purchase_edit", args=[item.id]),
-            "edit_fields": [
+            "edit_fields": json.dumps([
                 {"name": "vendor_name", "label": "Vendor", "type": "text", "value": item.vendor_name},
                 {"name": "seed_name", "label": "Benih", "type": "text", "value": item.seed.name},
-                {"name": "qty", "label": "Qty", "type": "number", "value": item.qty},
-                {"name": "unit_price", "label": "Harga per Item", "type": "number", "value": item.unit_price},
-            ],
+                {"name": "qty", "label": "Qty", "type": "number", "value": int(item.qty)},
+                {"name": "unit_price", "label": "Harga per Item", "type": "number", "value": int(item.unit_price)},
+            ]),
         }
         for item in items
     ]
@@ -266,10 +266,10 @@ def sale_list(request):
             ],
             "delete_url": reverse("sale_delete", args=[item.id]),
             "edit_url": reverse("sale_edit", args=[item.id]),
-            "edit_fields": [
+            "edit_fields": json.dumps([
                 {"name": "buyer_name", "label": "Pembeli", "type": "text", "value": item.buyer_name},
-                {"name": "qty", "label": "Qty", "type": "number", "value": item.qty},
-            ],
+                {"name": "qty", "label": "Qty", "type": "number", "value": int(item.qty)},
+            ]),
         })
 
     context = {
@@ -299,7 +299,6 @@ def sale_edit(request, pk):
         buyer_name = request.POST.get("buyer_name", "").strip()
         qty = int(request.POST.get("qty", 0))
 
-        # Hitung stok tersedia (exclude sale ini sendiri)
         purchased = Purchase.objects.filter(seed=obj.seed).aggregate(total=Sum("qty"))["total"] or 0
         sold = Sale.objects.filter(seed=obj.seed).exclude(id=pk).aggregate(total=Sum("qty"))["total"] or 0
         returned = ReturnTransaction.objects.filter(seed=obj.seed).aggregate(total=Sum("qty"))["total"] or 0
@@ -368,9 +367,9 @@ def return_list(request):
             ],
             "delete_url": reverse("return_delete", args=[item.id]),
             "edit_url": reverse("return_edit", args=[item.id]),
-            "edit_fields": [
-                {"name": "qty", "label": "Qty Retur", "type": "number", "value": item.qty},
-            ],
+            "edit_fields": json.dumps([
+                {"name": "qty", "label": "Qty Retur", "type": "number", "value": int(item.qty)},
+            ]),
         })
 
     context = {
@@ -483,7 +482,7 @@ def journal_list(request):
             "expense": item.amount if item.direction == JournalEntry.EXPENSE else 0,
             "delete_url": reverse("journal_delete", args=[item.id]),
             "edit_url": reverse("journal_edit", args=[item.id]),
-            "edit_fields": [
+            "edit_fields": json.dumps([
                 {
                     "name": "direction",
                     "label": "Arah",
@@ -494,9 +493,9 @@ def journal_list(request):
                         {"value": JournalEntry.EXPENSE, "label": "Keluar"},
                     ],
                 },
-                {"name": "amount", "label": "Nominal", "type": "number", "value": item.amount},
+                {"name": "amount", "label": "Nominal", "type": "number", "value": int(item.amount)},
                 {"name": "note", "label": "Keterangan", "type": "text", "value": item.note or ""},
-            ],
+            ]),
         })
 
     transactions.sort(key=lambda x: x["date"], reverse=True)
